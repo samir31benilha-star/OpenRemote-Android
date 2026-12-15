@@ -14,40 +14,39 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Extract submitted Android project
+      - name: Extract and locate Android project
         shell: bash
         run: |
           set -euo pipefail
           test -f OpenRemote-Android-source.zip
           unzip -q OpenRemote-Android-source.zip -d extracted
-          echo "=== Extracted project files ==="
+          echo "=== Archive contents ==="
           find extracted -maxdepth 8 -type f -print | sort
-          ROOT="extracted/OpenRemote-Android"
-          test -f "$ROOT/settings.gradle.kts"
-          test -f "$ROOT/build.gradle.kts"
-          test -f "$ROOT/app/build.gradle.kts"
+          ROOT="$(find extracted -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) -printf '%h\\n' | head -n 1)"
+          if [ -z "$ROOT" ]; then
+            echo "::error::No settings.gradle or settings.gradle.kts found in the ZIP."
+            exit 1
+          fi
+          echo "Using Gradle project root: $ROOT"
+          test -f "$ROOT/app/build.gradle" -o -f "$ROOT/app/build.gradle.kts"
           test -f "$ROOT/app/src/main/AndroidManifest.xml"
-          test -f "$ROOT/app/src/main/java/org/openremote/app/MainActivity.kt"
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-
+        with:
+          gradle-version: '8.9'
       - name: Build debug APK
         run: gradle -p "$PROJECT_ROOT" --no-daemon assembleDebug
-
       - name: Upload APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: OpenRemote-debug-apk
-          path: extracted/OpenRemote-Android/app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_ROOT }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
